@@ -18,6 +18,7 @@ import {
   initialPanelFolded,
   initialTheme,
   initialWeatherOn,
+  protoFromQuery,
   sampleFromQuery,
   saveDriftOn,
   saveLegendFolded,
@@ -32,6 +33,7 @@ import {
   weatherFromQuery,
 } from "./ui/settings";
 import { startWeatherFeed, type WeatherFeed, type WeatherState } from "./ui/weather-feed";
+import { startProtoGridFeed } from "./ui/proto-grid-feed";
 import { weatherNoteText } from "./ui/weather-note";
 import { overrideWeather, sceneWeather } from "./scene/weather";
 import { anySnow } from "./scene/snow";
@@ -419,6 +421,15 @@ else
       // The sample's chunk did not load (offline, or a newer deploy): say so.
       showPlants(null, { kind: "unavailable" });
     });
+
+// PROTOTYPE (2026-12-29): the layers after fr.380kv.eu, only with `?proto=`.
+startProtoGridFeed(
+  protoFromQuery(location.search),
+  sample,
+  clock,
+  (input, init) => fetch(input, init),
+  (overlay) => scene?.setGridOverlay(overlay),
+);
 
 // The weather of every region (B-018): live, or the same one imposed by `?weather=`,
 // labelled as such.

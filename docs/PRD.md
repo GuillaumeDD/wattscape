@@ -308,6 +308,11 @@ The feature funnel: ideas land here first, then graduate to `docs/BACKLOG.md`.
 | G-026 | Survey lap in budget: longer stays, fewer frames in slow flights (D-075)               | proposed |
 | G-027 | The modern theme by default (Guillaume, 2026-11-21; B-037)                             | done     |
 | G-028 | Towerless nuclear plants: running told from stopped (Guillaume, 2026-11-21; B-038)     | done     |
+| G-029 | The 400 kV lines on the map, from BD TOPO (Guillaume, 2026-12-29, after 380kv.eu)      | proposed |
+| G-030 | The exchange at each border, drawn as dots that cross it (2026-12-29; part of G-002)   | proposed |
+| G-031 | Wind streaks over each region, from its own reading (Guillaume, 2026-12-29)            | proposed |
+| G-032 | The grid's frequency as its pulse, if an open, keyless source is GO (after 380kv.eu)   | proposed |
+| G-033 | Each metropolis lit by its own live consumption (éCO2mix métropoles, ODRÉ)             | proposed |
 
 ## 10. Open questions
 

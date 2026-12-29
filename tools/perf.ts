@@ -127,7 +127,11 @@ if (mode === "frames") {
     ["night", NIGHT],
   ] as const) {
     const { page, cdp } = await newPage();
-    await page.goto(`${BASE}?area=FR&${query}&theme=${flag("--theme") ?? "pixel"}`);
+    // `--query a=b&c=d` adds to every view's address (the prototype's `proto=all`).
+    const extra = flag("--query");
+    await page.goto(
+      `${BASE}?area=FR&${query}&theme=${flag("--theme") ?? "pixel"}${extra === undefined ? "" : `&${extra}`}`,
+    );
     await page.waitForTimeout(3000);
     await measure(`France still, ${label}`, page, cdp, 8000);
 

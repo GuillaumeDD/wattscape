@@ -360,6 +360,47 @@ Loos-en-Gohelle, of the Compagnie des mines de Lens; three heaps, nos 74, 74A an
 1986; the pit and the heaps on the UNESCO World Heritage List since 30 June 2012.
 Reliability medium (an encyclopedia, its sources not checked).
 
+Consulted on 2026-12-29, **S-030**: [380kv.eu][s030] and its [map of France][s030-fr],
+suggested by Guillaume as an alternative to follow. Read: the pages as served (their
+HTML); the scripts, on static.380kv.eu, were not read (auto mode refused the
+download). Gave: the cards of the France page (grid frequency, balancing and price,
+the mix of supply and use, the exchanges per border, the day-ahead price), a replay
+of a past day, a layers drawer, the wind under the cursor, a Sentinel-2 satellite
+background; an independent site, « not connected to any grid operator ». Which
+sources it uses is not said in the HTML. Reliability: medium for what it shows, not
+used for any figure.
+
+Consulted on 2026-12-29, **S-031**: ODRÉ's RTE network datasets, through the API:
+« Lignes aériennes RTE – nouveau découpage » (`lignes-aeriennes-rte-nv`, at 16 June
+2026, 9 221 stretches), « Lignes souterraines RTE » (`lignes-souterraines-rte-nv`,
+3 825) and « Sites électriques RTE » (`postes-electriques-rte`, 5 042), all Licence
+Ouverte 2.0. Gave: voltage, state and names, but **no geometry**: 0 of the 624
+overhead 400 kV lines has one; the dataset says that « RTE a fait évoluer l'accès aux
+données GPS des infrastructures du réseau public de transport pour des raisons de
+sécurité publique ». Substations come with their département only. Reliability high
+(the publisher's own data).
+
+Consulted on 2026-12-29, **S-032**: the BD TOPO (S-018, DS-13), its WFS layer
+`BDTOPO_V3:ligne_electrique`. Gave: the overhead lines with their geometry and
+`voltage`, `etat_de_l_objet`, `gestionnaire` (« Réseau de Transport d'Electricité »)
+and `sources` (« RTE 2024 » on the stretches read); 1 368 stretches at « 400 kV » in
+service (the prototype bakes them, `tools/bake-power-lines.ts`), 3 359 at « 225 kV »;
+no line name. The layer `poste_de_transformation` names few substations (2 of 19
+asked). Reliability high (IGN's own data).
+
+Consulted on 2026-12-29, **S-033**: the field list of `eco2mix-national-tr` (DS-02,
+S-009), for the exchanges per border. Gave: `ech_comm_angleterre`, `_espagne`,
+`_italie`, `_suisse` and `_allemagne_belgique`, each « Solde des échanges commerciaux
+entre la France et … Exportateur si négatif, importateur si positif »; a commercial
+balance, not a physical flow; no physical figure per border. At 21:00 UTC that day:
+−1 232, −2 590, −3 167, −3 000 and +675 MW, and `ech_physiques` −11 364 MW. The
+steps of 2026-11-12 at 09:45 and 01:00 UTC were recorded as fixtures
+(`tests/fixtures/eco2mix/2026-11-12-national-*.json`). Also listed there:
+`eco2mix-metropoles-tr`, the live consumption of the large metropolises (not read
+further). Reliability high (the publisher's own figures).
+
+[s030]: https://380kv.eu/
+[s030-fr]: https://fr.380kv.eu/
 [s010-codes]: https://github.com/open-meteo/open-meteo-website/blob/8fbb311caa9d9f72d5bb127a7e0303e28bdfa62f/src/lib/components/variables/wmo-codes-table.svelte
 [s010-docs]: https://github.com/open-meteo/open-meteo-website/blob/8fbb311caa9d9f72d5bb127a7e0303e28bdfa62f/src/routes/en/docs/%2Bpage.svelte
 [s010-enum]: https://github.com/open-meteo/open-meteo/blob/954c561b9868d81a28bfc280a971c13474ea3191/Sources/App/Helper/WeatherCode.swift

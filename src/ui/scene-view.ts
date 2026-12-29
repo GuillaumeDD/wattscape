@@ -47,6 +47,7 @@ import {
   viewLight,
 } from "../scene/scene";
 import { hasSky, type RegionalWeather, sceneWeather } from "../scene/weather";
+import { type GridOverlay } from "../scene/grid-overlay";
 import {
   bufferSize,
   type BufferSize,
@@ -130,6 +131,8 @@ export interface SceneView {
    * fog go; the snow on the ground stays.
    */
   setWeatherHidden(hidden: boolean): void;
+  /** PROTOTYPE (2026-12-29): shows the layers after fr.380kv.eu, or none. */
+  setGridOverlay(overlay: GridOverlay | undefined): void;
   /** Lets the camera drift at rest, or keeps it still where it is (B-036, D-074). */
   setDrift(on: boolean): void;
   /**
@@ -226,6 +229,9 @@ export function mountSceneView(
   let weatherShown = false;
   /** The viewer turned the sky's weather off (B-030). */
   let weatherHidden = false;
+  /** PROTOTYPE (2026-12-29): the layers after fr.380kv.eu; none by default. */
+  let gridOverlay: GridOverlay | undefined;
+  let gridVersion = 0;
   /** The camera drifts at rest: as the viewer chose, and never with reduced motion. */
   let drift = initialDrift;
   let image: ImageData | null = null;
@@ -583,6 +589,7 @@ export function mountSceneView(
       landmarks: LANDMARKS,
       weather,
       weatherHidden,
+      ...(gridOverlay === undefined ? {} : { gridOverlay }),
       // By steps, so that a redraw for another reason does not nudge the clouds.
       timeMs: Math.floor(clock.now() / CLOUD_STEP_MS) * CLOUD_STEP_MS,
       season:
@@ -611,6 +618,7 @@ export function mountSceneView(
       plantsVersion,
       weatherVersion,
       weatherHidden,
+      gridVersion,
       // The clouds drift with the wind, by steps of a minute (the light wakes the loop as often).
       weatherShown && !weatherHidden ? scene.timeMs : 0,
       scene.season.from,
@@ -883,6 +891,11 @@ export function mountSceneView(
     setWeatherHidden(hidden: boolean): void {
       if (weatherHidden === hidden) return;
       weatherHidden = hidden;
+      wake();
+    },
+    setGridOverlay(overlay: GridOverlay | undefined): void {
+      gridOverlay = overlay;
+      gridVersion++;
       wake();
     },
     setDrift(on: boolean): void {

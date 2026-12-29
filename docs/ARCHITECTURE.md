@@ -552,6 +552,31 @@ none, and says why. It fades away after 8 s without a move of the mouse or a key
 folds it to its title, bar and source, as the viewer chose last, else folded on a
 phone (Guillaume, 2026-11-22); the pointer goes through the rest of it to the map.
 
+### Prototype: lines, borders and wind (2026-12-29, not on `main`)
+
+After [380kv.eu](https://fr.380kv.eu/) (S-030), three layers behind `?proto=lines`,
+`borders`, `wind` or `all`, drawn by the modern theme only (`src/scene/grid-overlay.ts`,
+`src/render/modern-theme.ts`); without `?proto=` nothing changes, frames included.
+
+| On screen                  | Figure                          | Formula (provisional)                                                        |
+| -------------------------- | ------------------------------- | ---------------------------------------------------------------------------- |
+| 400 kV lines on the ground | none: BD TOPO, baked (S-032)    | drawn still, dark by day, pale at night; they claim no figure                |
+| Dots crossing a border     | `ech_comm_*` (DS-02, S-033)     | ceil(\|MW\| / 750) dots, at most 6, none under 50; out = export, in = import |
+| Streaks over a region      | `wind_*_10m` of its own reading | a streak per 20 km of its land, 0.15 km/s per km/h, none under 2 km/h        |
+
+- RTE's datasets on ODRÉ no longer carry the lines' geometry (S-031); BD TOPO does.
+- A border's balance is **commercial**, and shown at each of its crossings
+  (`src/map/interconnections.ts`: where a baked 400 kV line ends within 4 km of
+  foreign land), not split between them: éCO2mix gives no figure per line. Great
+  Britain's point, in the Strait of Dover, is provisional.
+- The wind is the region's own reading, never interpolated between regions; the
+  sea and Corsica show none.
+- Cost, measured with `tools/perf.ts frames --theme modern --query weather=clear[&proto=all]`
+  in Chromium, the two runs one after the other on 2026-12-29: France still by day
+  60 → 109 ms/s (p95 1.0 → 8.6 ms), Normandie at night 46 → 106 ms/s; the motion
+  redraws the whole frame ten times a second. Over the steady-state budget: to
+  bring down before it can land (the dots alone could draw in boxes).
+
 ## Sky, light and weather
 
 - **Sun** (`src/sky/sun.ts`): NOAA's solar position algorithm (S-008) gives the

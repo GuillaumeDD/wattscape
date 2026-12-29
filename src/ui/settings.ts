@@ -358,3 +358,19 @@ export function seasonFromQuery(search: string): Season | undefined {
   if (values.length !== 1) return undefined;
   return SEASONS.find((s) => s === values[0]);
 }
+
+/** PROTOTYPE (2026-12-29): the layers after fr.380kv.eu (src/scene/grid-overlay.ts). */
+export const PROTO_LAYERS = ["lines", "borders", "wind"] as const;
+export type ProtoLayer = (typeof PROTO_LAYERS)[number];
+
+/**
+ * `?proto=lines,borders,wind` (any of them, comma-separated, or `all`): the
+ * prototype layers to show; empty when absent, repeated or unknown.
+ */
+export function protoFromQuery(search: string): ReadonlySet<ProtoLayer> {
+  if (search.length > 2048) return new Set();
+  const values = new URLSearchParams(search).getAll("proto");
+  if (values.length !== 1 || values[0] === undefined) return new Set();
+  const asked = values[0] === "all" ? [...PROTO_LAYERS] : values[0].split(",");
+  return new Set(PROTO_LAYERS.filter((layer) => asked.includes(layer)));
+}

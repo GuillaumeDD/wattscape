@@ -24,4 +24,5 @@ its author, source and license. Files without an entry are not merged.
 | `src/map/towns.ts`              | IGN; INSEE             | Baked towns (B-015, D-031): IGN ADMIN EXPRESS COG DS-04, INSEE population | Licence Ouverte 2.0 |
 | `src/map/rivers.ts`             | IGN                    | Baked great rivers (B-023, D-039): IGN BD TOPO, DS-13                     | Licence Ouverte 2.0 |
 | `src/map/rivers-fine.ts`        | IGN                    | Baked lesser rivers (B-023, D-039): IGN BD TOPO, DS-13                    | Licence Ouverte 2.0 |
+| `src/map/power-lines.ts`        | IGN                    | Prototype: baked 400 kV lines (2026-12-29): IGN BD TOPO, DS-13            | Licence Ouverte 2.0 |
 | `tests/fixtures/frames/*.json`  | Wattscape contributors | Hashes of reference frames drawn by this app (B-009)                      | CC BY-SA 4.0        |
