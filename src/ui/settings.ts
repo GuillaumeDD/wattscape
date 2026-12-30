@@ -15,6 +15,7 @@ const LEGEND_KEY = "wattscape.legend";
 const THEME_KEY = "wattscape.theme";
 const WEATHER_KEY = "wattscape.weather";
 const DRIFT_KEY = "wattscape.drift";
+const WIND_KEY = "wattscape.wind";
 
 /** `localStorage`, or `undefined` where merely touching it throws (blocked storage). */
 export function browserStorage(): Storage | undefined {
@@ -313,6 +314,27 @@ export function initialWeatherOn(
 ): boolean {
   if (weatherFromQuery(search) !== undefined) return true;
   return weatherSwitchFromQuery(search) ?? savedWeatherOn(storage) ?? true;
+}
+
+/** PROTOTYPE: `?wind=off` or `?wind=on`, for the wind streaks of `?proto=wind`. */
+export function windFromQuery(search: string): boolean | undefined {
+  return switchFromQuery(search, "wind");
+}
+
+export function savedWindOn(storage: Pick<Storage, "getItem"> | undefined): boolean | undefined {
+  return savedSwitch(storage, WIND_KEY);
+}
+
+export function saveWindOn(storage: Pick<Storage, "setItem"> | undefined, on: boolean): void {
+  saveSwitch(storage, WIND_KEY, on);
+}
+
+/** Whether the wind streaks show: `?wind=off|on`, then the remembered choice, then on. */
+export function initialWindOn(
+  search: string,
+  storage: Pick<Storage, "getItem"> | undefined,
+): boolean {
+  return windFromQuery(search) ?? savedWindOn(storage) ?? true;
 }
 
 /** `?drift=off` or `?drift=on` (B-036). */

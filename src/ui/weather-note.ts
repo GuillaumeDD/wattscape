@@ -20,6 +20,8 @@ const WEATHER_NAMES = {
 
 export interface WeatherNoteInput {
   readonly weatherOn: boolean;
+  /** PROTOTYPE: whether the wind streaks show; they come from the same readings. */
+  readonly windShown?: boolean;
   /** Whether the scene lays snow on the ground. */
   readonly snowShown: boolean;
   /** Whether the panel is folded to its title and the figures' notes. */
@@ -41,7 +43,7 @@ export function weatherNoteText(
   const source = weatherSource(input, t, time);
   if (input.weatherOn) return source;
   const hidden = t(input.snowShown ? "weatherHiddenSnow" : "weatherHidden");
-  return input.snowShown ? `${hidden} ${source}` : hidden;
+  return input.snowShown || input.windShown === true ? `${hidden} ${source}` : hidden;
 }
 
 function weatherSource(

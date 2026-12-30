@@ -77,8 +77,8 @@ for (const [name, focus, camera] of views)
   ] as const) {
     const night = elevation < 0;
     for (const [variant, seconds] of [
-      ["a", 0.4],
-      ["b", 1.9],
+      ["a", 2],
+      ["b", 0],
     ] as const) {
       if (variant === "b" && name !== "france") continue;
       const scene = {
@@ -90,7 +90,7 @@ for (const [name, focus, camera] of views)
       const out = createSurface(WIDTH * MODERN_SHARP_DENSITY, HEIGHT * MODERN_SHARP_DENSITY);
       const drawn = drawModernScene(scene, out);
       drawn.animate(out, seconds);
-      const file = `${OUT}/proto-grid-${name}-${time}${variant === "b" ? "-t1.9" : ""}.png`;
+      const file = `${OUT}/proto-grid-${name}-${time}${variant === "b" ? "-t0" : ""}.png`;
       writePng(file, out);
       console.log(file);
     }

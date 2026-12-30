@@ -301,7 +301,7 @@ of weather codes (S-010). The client is `src/data/open-meteo.ts`.
   weather query, **rounded to 0.1°** (about 10 km). It is never stored, logged,
   put in the URL or sent elsewhere. What is remembered in `localStorage` is the area
   code, the language, the theme, whether the panel is folded, and whether the
-  weather and the idle drift are on, nothing else.
+  weather, the wind (prototype) and the idle drift are on, nothing else.
 - The scene takes one weather reading per region (D-063): at the viewer's rounded
   position for the region it lies in, at the regional prefecture
   (`referencePoint`), rounded too, for every other region and for every region
@@ -561,6 +561,7 @@ After [380kv.eu](https://fr.380kv.eu/) (S-030), three layers behind `?proto=line
 | On screen                  | Figure                          | Formula (provisional)                                                        |
 | -------------------------- | ------------------------------- | ---------------------------------------------------------------------------- |
 | 400 kV lines on the ground | none: BD TOPO, baked (S-032)    | drawn still, dark by day, pale at night; they claim no figure                |
+| The lines' glow, breathing | `consommation` of the region    | l as the towns' lamps; (0.35 + 0.6·l) at its peak, every 6 − 3.5·l s         |
 | Dots crossing a border     | `ech_comm_*` (DS-02, S-033)     | ceil(\|MW\| / 750) dots, at most 6, none under 50; out = export, in = import |
 | Streaks over a region      | `wind_*_10m` of its own reading | a streak per 20 km of its land, 0.15 km/s per km/h, none under 2 km/h        |
 
@@ -569,13 +570,21 @@ After [380kv.eu](https://fr.380kv.eu/) (S-030), three layers behind `?proto=line
   (`src/map/interconnections.ts`: where a baked 400 kV line ends within 4 km of
   foreign land), not split between them: éCO2mix gives no figure per line. Great
   Britain's point, in the Strait of Dover, is provisional.
+- The glow breathes in place, with no direction: éCO2mix gives no flow per line. A
+  region without a consumption figure has no glow.
+- The wind has its own switch, apart from the weather's (Guillaume, 2026-12-30): in
+  the panel with `?proto=wind` under the modern theme, or `?wind=off` (or `on`),
+  remembered in `localStorage` (the URL wins). With the weather hidden and the wind
+  shown, the page note keeps the readings' source and time.
 - The wind is the region's own reading, never interpolated between regions; the
   sea and Corsica show none.
 - Cost, measured with `tools/perf.ts frames --theme modern --query weather=clear[&proto=all]`
   in Chromium, the two runs one after the other on 2026-12-29: France still by day
   60 → 109 ms/s (p95 1.0 → 8.6 ms), Normandie at night 46 → 106 ms/s; the motion
   redraws the whole frame ten times a second. Over the steady-state budget: to
-  bring down before it can land (the dots alone could draw in boxes).
+  bring down later (B-044, Guillaume, 2026-12-30). With the glow, France still by day
+  on 2026-12-30, 5 s twice each: 61–62 ms/s without the layers, 99–114 with the
+  lines alone, 108–114 with all, 87–100 with all but the wind.
 
 ## Sky, light and weather
 

@@ -14,6 +14,7 @@
  * frame; no Math.sin, exp or hypot (AGENTS.md § Determinism). Only the turning
  * blades, an animation, take a sine.
  */
+import { REGION_CODES } from "../data/eco2mix.ts";
 import { ELEVATION_CLASSES, FOREIGN, kindOfRegion, SEA } from "../map/grid.ts";
 import { type Landmark } from "../map/landmarks.ts";
 import { type TerrainLayer } from "../map/layers.ts";
@@ -42,7 +43,13 @@ import { animateModernWeather, drawModernWeather } from "./modern-weather.ts";
 import { snowCoverOf, softSnow } from "../scene/snow.ts";
 import { cloudMask } from "./weather-art.ts";
 import { POWER_LINE_UNITS_PER_KM, powerLines } from "../map/power-line-rules.ts";
-import { BORDER_REACH_KM, borderDots, dotsFor, windStreaks } from "../scene/grid-overlay.ts";
+import {
+  BORDER_REACH_KM,
+  borderDots,
+  dotsFor,
+  lineGlow,
+  windStreaks,
+} from "../scene/grid-overlay.ts";
 import { CROSSINGS } from "../map/interconnections.ts";
 
 /**
@@ -985,13 +992,99 @@ const LINE_NIGHT = hex("#a9b8d6");
 const EXPORT_DOT = hex("#ff6f61");
 const IMPORT_DOT = hex("#5fd3e0");
 const STREAK = hex("#ffffff");
+const GLOW = hex("#ffd98a");
+
+/** The lines' glow: for each map pixel near a line, how much, and whose region's. */
+interface LineGlow {
+  /** Map pixels, each once. */
+  readonly pixels: readonly number[];
+  /** Of each of these pixels: its share of the glow, 0 to 1, and its kind of cell. */
+  readonly shares: readonly number[];
+  readonly regions: readonly number[];
+}
+
+/** Gathers the glow while the lines are drawn; a pixel near two segments counts once. */
+class GlowGatherer {
+  private readonly at = new Map<number, number>();
+  readonly pixels: number[] = [];
+  readonly shares: number[] = [];
+  readonly regions: number[] = [];
+  add(pixel: number, share: number, kind: number): void {
+    const known = this.at.get(pixel);
+    if (known === undefined) {
+      this.at.set(pixel, this.pixels.length);
+      this.pixels.push(pixel);
+      this.shares.push(share);
+      this.regions.push(kind);
+    } else if (share > (this.shares[known] ?? 0)) {
+      this.shares[known] = share;
+      this.regions[known] = kind;
+    }
+  }
+}
+
+/** The colour `out` shows at each pixel of the glow, packed. */
+function coloursUnder(glow: LineGlow, frame: Frame, out: Surface): Uint32Array {
+  const k = out.width / frame.width;
+  return Uint32Array.from(glow.pixels, (p) => {
+    const x = (p % frame.width) * k;
+    const y = Math.floor(p / frame.width) * k;
+    const q = (y * out.width + x) * 4;
+    const d = out.data;
+    return ((d[q] ?? 0) << 16) | ((d[q + 1] ?? 0) << 8) | (d[q + 2] ?? 0);
+  });
+}
+
+/** The glow without the pixels a plant or a landmark was drawn over since `before`. */
+function uncovered(glow: LineGlow, before: Uint32Array, frame: Frame, out: Surface): LineGlow {
+  const after = coloursUnder(glow, frame, out);
+  const free = (_: number, i: number): boolean => before[i] === after[i];
+  return {
+    pixels: glow.pixels.filter(free),
+    shares: glow.shares.filter(free),
+    regions: glow.regions.filter(free),
+  };
+}
+
+/** Draws the lines' glow at an animation time: each region's breathes with its level. */
+function animateLineGlow(
+  glow: LineGlow,
+  frame: Frame,
+  scene: Scene,
+  target: Surface,
+  seconds: number,
+): void {
+  const levels = new Map<number, number>();
+  for (const code of REGION_CODES) {
+    const level = scene.townLights[code];
+    if (level !== undefined) levels.set(kindOfRegion(code), lineGlow(level, seconds));
+  }
+  const k = target.width / frame.width;
+  const d = target.data;
+  for (let i = 0; i < glow.pixels.length; i++) {
+    const a = (levels.get(glow.regions[i] ?? 0) ?? 0) * (glow.shares[i] ?? 0);
+    if (a <= 0) continue;
+    const p = glow.pixels[i] ?? 0;
+    const x = (p % frame.width) * k;
+    const y = Math.floor(p / frame.width) * k;
+    const keep = 1 - a;
+    for (let row = y; row < y + k; row++)
+      for (let q = (row * target.width + x) * 4, n = 0; n < k; n++, q += 4) {
+        d[q] = (d[q] ?? 0) * keep + GLOW[0] * a;
+        d[q + 1] = (d[q + 1] ?? 0) * keep + GLOW[1] * a;
+        d[q + 2] = (d[q + 2] ?? 0) * keep + GLOW[2] * a;
+      }
+  }
+}
 
 /**
  * Draws the 400 kV lines on the ground, like the rivers: thin, darker than the land
  * by day and pale at night, dimmer outside the region in focus, hidden by the relief
- * in front of them.
+ * in front of them. Returns where they glow (`animateLineGlow`).
  */
-function drawPowerLines(frame: Frame, scene: Scene, layer: TerrainLayer): void {
+function drawPowerLines(frame: Frame, scene: Scene, layer: TerrainLayer): LineGlow {
+  const glow = new GlowGatherer();
+  const halo = 1.6 * frame.density;
   const ground = groundOf(layer, scene);
   const { data, depth, width, height, scale, ox, oy, light, density } = frame;
   const { km, columns, rows, kinds } = layer;
@@ -1025,10 +1118,10 @@ function drawPowerLines(frame: Frame, scene: Scene, layer: TerrainLayer): void {
       const dy = by - ay;
       const len2 = dx * dx + dy * dy;
       if (len2 < 1 && k + 3 < line.length) continue;
-      const x0 = Math.max(0, Math.floor(Math.min(ax, bx) - w));
-      const x1 = Math.min(width - 1, Math.ceil(Math.max(ax, bx) + w));
-      const y0 = Math.max(0, Math.floor(Math.min(ay, by) - w));
-      const y1 = Math.min(height - 1, Math.ceil(Math.max(ay, by) + w));
+      const x0 = Math.max(0, Math.floor(Math.min(ax, bx) - halo));
+      const x1 = Math.min(width - 1, Math.ceil(Math.max(ax, bx) + halo));
+      const y0 = Math.max(0, Math.floor(Math.min(ay, by) - halo));
+      const y1 = Math.min(height - 1, Math.ceil(Math.max(ay, by) + halo));
       const strength = (focus !== -1 && kind !== focus ? 0.3 : 0.55) * (night > 0.5 ? 0.8 : 1);
       const limit = row + 1.5 * density;
       for (let py = y0; py <= y1; py++)
@@ -1040,7 +1133,10 @@ function drawPowerLines(frame: Frame, scene: Scene, layer: TerrainLayer): void {
           const t = len2 > 0 ? clamp01((ex * dx + ey * dy) / len2) : 0;
           const fx = ex - t * dx;
           const fy = ey - t * dy;
-          const alpha = clamp01(w / 2 + 0.5 - Math.sqrt(fx * fx + fy * fy)) * strength;
+          const away = Math.sqrt(fx * fx + fy * fy);
+          const near = clamp01(1 - away / halo);
+          if (near > 0) glow.add(p, near * near * (focus !== -1 && kind !== focus ? 0.4 : 1), kind);
+          const alpha = clamp01(w / 2 + 0.5 - away) * strength;
           if (alpha <= 0) continue;
           const keep = 1 - alpha;
           // Pale at night, as if lit: the night's light does not dim it.
@@ -1053,6 +1149,7 @@ function drawPowerLines(frame: Frame, scene: Scene, layer: TerrainLayer): void {
       ay = by;
     }
   }
+  return glow;
 }
 
 /** Blends a colour into one pixel of `target`. */
@@ -1130,7 +1227,7 @@ function animateGridOverlay(
     ((y * frame.scale) / 2 - frame.oy - altitudeAt(layer, ground, x, y) * rise) * k,
   ];
   const unit = frame.density * k; // target pixels per scene pixel
-  if (overlay.wind && scene.weatherHidden !== true) {
+  if (overlay.wind) {
     const a = scene.light.emissive ? 0.35 : 0.7;
     for (const s of windStreaks(scene.coarse, scene.weather, seconds)) {
       const [ax, ay] = at(s.x0, s.y0);
@@ -1506,15 +1603,16 @@ export function drawModernScene(scene: Scene, out: Surface): Drawn {
   const detail = scene.fine === null ? 0 : Math.min(DITHER_LEVELS, Math.max(0, scene.detail));
   let layer = scene.coarse;
   let frame = frameOf(scene, map, depths[0], density);
+  let lines: LineGlow | null = null;
   if (!(detail > 0) || scene.fine === null) {
     terrainOf(frame, scene, layer, 0);
     drawRivers(frame, scene, layer);
-    if (scene.gridOverlay?.lines === true) drawPowerLines(frame, scene, layer);
+    if (scene.gridOverlay?.lines === true) lines = drawPowerLines(frame, scene, layer);
   } else if (detail >= DITHER_LEVELS) {
     layer = scene.fine;
     terrainOf(frame, scene, layer, 0);
     drawRivers(frame, scene, layer);
-    if (scene.gridOverlay?.lines === true) drawPowerLines(frame, scene, layer);
+    if (scene.gridOverlay?.lines === true) lines = drawPowerLines(frame, scene, layer);
   } else {
     // Between the two layers: both are drawn, and blended. What stands on the
     // ground stands once, on the layer that shows the most.
@@ -1525,8 +1623,9 @@ export function drawModernScene(scene: Scene, out: Surface): Drawn {
     terrainOf(detailed, scene, scene.fine, 1);
     drawRivers(detailed, scene, scene.fine);
     if (scene.gridOverlay?.lines === true) {
-      drawPowerLines(frame, scene, scene.coarse);
-      drawPowerLines(detailed, scene, scene.fine);
+      const far = drawPowerLines(frame, scene, scene.coarse);
+      const near = drawPowerLines(detailed, scene, scene.fine);
+      lines = detail * 2 >= DITHER_LEVELS ? near : far;
     }
     const share = detail / DITHER_LEVELS;
     for (let i = 0; i < map.length; i++)
@@ -1553,6 +1652,8 @@ export function drawModernScene(scene: Scene, out: Surface): Drawn {
   const falling =
     weather !== null &&
     anyPrecipitation(weather.grid, viewBox(scene.camera, scene.width, scene.height));
+
+  const under = lines === null ? null : coloursUnder(lines, frame, out);
 
   const size: SpriteSize = scene.camera.scale >= SPRITES_FROM_SCALE ? "full" : "marker";
   const pen = toolsOf(frame, scene.light.emissive, out);
@@ -1597,18 +1698,24 @@ export function drawModernScene(scene: Scene, out: Surface): Drawn {
   const overlay = scene.gridOverlay;
   const overlayMoves =
     overlay !== undefined &&
-    (overlay.borders !== null || (overlay.wind && scene.weatherHidden !== true));
+    (overlay.borders !== null ||
+      (overlay.wind && REGION_CODES.some((code) => scene.weather[code] !== undefined)));
+  const glow = lines === null || under === null ? null : uncovered(lines, under, frame, out);
+  // Without a figure for any region, the lines stay as drawn.
+  const glows = glow !== null && glow.pixels.length > 0 && Object.keys(scene.townLights).length > 0;
   return {
-    moving: moving.length > 0 || falling || overlayMoves,
+    moving: moving.length > 0 || falling || overlayMoves || glows,
     marks,
     animate(target: Surface, seconds: number): readonly Rect[] {
       if (target.width !== out.width || target.height !== out.height) return [];
+      // On the ground: under the plants' motion, the rain and the wind.
+      if (glows) animateLineGlow(glow, frame, scene, target, seconds);
       const motion = toolsOf(frame, scene.light.emissive, target);
       for (const p of moving) {
         motion.stand(p);
         drawModernMotion(motion, p.plant.site, p.plant.activity, p.x, p.y, size, seconds);
       }
-      if (overlayMoves) {
+      if (overlayMoves || glows) {
         if (falling) animateModernWeather(scene, weather.grid, weather.mask, target, seconds);
         animateGridOverlay(frame, scene, layer, target, seconds);
         return [{ left: 0, top: 0, right: target.width, bottom: target.height }];

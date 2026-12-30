@@ -313,6 +313,7 @@ The feature funnel: ideas land here first, then graduate to `docs/BACKLOG.md`.
 | G-031 | Wind streaks over each region, from its own reading (Guillaume, 2026-12-29)            | proposed |
 | G-032 | The grid's frequency as its pulse, if an open, keyless source is GO (after 380kv.eu)   | proposed |
 | G-033 | Each metropolis lit by its own live consumption (éCO2mix métropoles, ODRÉ)             | proposed |
+| G-034 | The 400 kV lines breathing with their region's consumption (Guillaume, 2026-12-30)     | proposed |
 
 ## 10. Open questions
 

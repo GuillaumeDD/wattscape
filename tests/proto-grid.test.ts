@@ -16,13 +16,19 @@ import { CROSSINGS } from "../src/map/interconnections.ts";
 import {
   BORDER_MAX_DOTS,
   borderDots,
+  lineGlow,
   dotsFor,
   windSeeds,
   windStreaks,
   windVector,
 } from "../src/scene/grid-overlay.ts";
 import { overrideWeather } from "../src/scene/weather.ts";
-import { protoFromQuery } from "../src/ui/settings.ts";
+import { initialWindOn, protoFromQuery, saveWindOn } from "../src/ui/settings.ts";
+import { drawModernScene } from "../src/render/modern-theme.ts";
+import { createSurface } from "../src/render/surface.ts";
+import { type Scene } from "../src/scene/scene.ts";
+import { areaBox, fitBox } from "../src/scene/camera.ts";
+import { referenceScene } from "../e2e/reference-frames.ts";
 import day from "./fixtures/eco2mix/2026-11-12-national-0945z.json";
 import night from "./fixtures/eco2mix/2026-11-12-national-0100z.json";
 
@@ -139,6 +145,74 @@ describe("the baked 400 kV lines", () => {
         const y = (line[k + 1] ?? -1) / POWER_LINE_UNITS_PER_KM;
         expect(x >= 0 && x < FINE_COLUMNS && y >= 0 && y < FINE_ROWS).toBe(true);
       }
+  });
+});
+
+describe("the lines' glow", () => {
+  it("breathes from nothing to its peak, brighter and faster with the consumption", () => {
+    expect(lineGlow(0, 0)).toBe(0);
+    expect(lineGlow(0, 3)).toBeCloseTo(0.35);
+    expect(lineGlow(1, 1.25)).toBeCloseTo(0.95);
+    expect(lineGlow(1, 2.5)).toBeCloseTo(0);
+    expect(lineGlow(Number.NaN, 1)).toBe(0);
+  });
+
+  const scene: Scene = {
+    ...referenceScene("28", fitBox(areaBox(coarseLayer(), "28"), 480, 270), -20),
+    plants: [],
+    landmarks: [],
+    gridOverlay: { lines: true, borders: null, wind: false },
+  };
+  /** How many pixels the motion changes at 2 s, at the sharp density (4, the map at 2). */
+  const changed = (of: Scene): number => {
+    const still = createSurface(1920, 1080);
+    const drawn = drawModernScene(of, still);
+    const target = createSurface(1920, 1080);
+    target.data.set(still.data);
+    drawn.animate(target, 2);
+    let n = 0;
+    for (let i = 0; i < still.data.length; i += 4) if (still.data[i] !== target.data[i]) n++;
+    return n;
+  };
+  it("lights the lines of the regions with a figure, and only those", () => {
+    const all = changed({ ...scene, townLights: { "28": 1, "53": 1 } });
+    const one = changed({ ...scene, townLights: { "28": 1 } });
+    expect(one).toBeGreaterThan(1000);
+    expect(all).toBeGreaterThan(one);
+  });
+  it("shows none without a figure, nor without the lines", () => {
+    expect(changed({ ...scene, townLights: {} })).toBe(0);
+    expect(changed({ ...scene, gridOverlay: { lines: false, borders: null, wind: false } })).toBe(
+      0,
+    );
+  });
+  it("draws the wind with the weather hidden, and not once switched off", () => {
+    const reading = overrideWeather("clear", 0);
+    const windy = {
+      ...scene,
+      townLights: {},
+      weather: reading,
+      weatherHidden: true,
+      gridOverlay: { lines: false, borders: null, wind: true },
+    };
+    expect(changed(windy)).toBeGreaterThan(0);
+    expect(changed({ ...windy, gridOverlay: { ...windy.gridOverlay, wind: false } })).toBe(0);
+  });
+});
+
+describe("the wind's switch", () => {
+  const held = (value: string | null): Pick<Storage, "getItem"> => ({ getItem: () => value });
+  it("opens with the URL, then the remembered choice, then on", () => {
+    expect(initialWindOn("", undefined)).toBe(true);
+    expect(initialWindOn("", held("off"))).toBe(false);
+    expect(initialWindOn("?wind=on", held("off"))).toBe(true);
+    expect(initialWindOn("?wind=off", held("on"))).toBe(false);
+    expect(initialWindOn("?wind=maybe", held("yes"))).toBe(true);
+  });
+  it("is remembered under its own key", () => {
+    const kept: string[][] = [];
+    saveWindOn({ setItem: (k, v) => void kept.push([k, v]) }, false);
+    expect(kept).toEqual([["wattscape.wind", "off"]]);
   });
 });
 

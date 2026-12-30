@@ -2,8 +2,9 @@
  * PROTOTYPE (thread « Prototyper lignes, interconnexions et vent », 2026-12-29),
  * after fr.380kv.eu: three layers over the map, each from a named figure.
  *
- * - the 400 kV lines (src/map/power-lines.ts, BD TOPO): drawn still, they claim no
- *   figure;
+ * - the 400 kV lines (src/map/power-lines.ts, BD TOPO), with a glow that breathes in
+ *   place, faster and brighter the more the region consumes for its habit: it has no
+ *   direction, since no source gives the flow of a line;
  * - the exchanges at each border (src/data/borders.ts, éCO2mix national): dots that
  *   cross the border outwards for an export, inwards for an import, more of them for
  *   more MW;
@@ -27,6 +28,25 @@ export interface GridOverlay {
   /** The border balances to show, or null: no dots. */
   readonly borders: BorderReading | null;
   readonly wind: boolean;
+}
+
+// ---- Lines ------------------------------------------------------------------
+
+/** Seconds a breath of the glow takes at a region's lowest and highest usual consumption. */
+export const GLOW_SLOW_S = 6;
+export const GLOW_FAST_S = 2.5;
+
+/**
+ * How much the lines of a region glow, 0 to 1, at an animation time (seconds), for the
+ * level that lights its towns (`townLights`: 0 at the 5th percentile of its
+ * consumption, 1 at the 95th).
+ */
+export function lineGlow(level: number, seconds: number): number {
+  if (!Number.isFinite(level)) return 0;
+  const l = Math.min(1, Math.max(0, level));
+  const period = GLOW_SLOW_S + (GLOW_FAST_S - GLOW_SLOW_S) * l;
+  const breath = 0.5 - 0.5 * Math.cos((2 * Math.PI * seconds) / period);
+  return (0.35 + 0.6 * l) * breath;
 }
 
 // ---- Borders ----------------------------------------------------------------

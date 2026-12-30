@@ -72,6 +72,10 @@ describe("weatherNoteText", () => {
       expect(weatherNoteText(input({ ...off, snowShown: false }), t, time)).toBe(
         t("weatherHidden"),
       );
+      // The wind streaks come from the same readings: their source and time stay.
+      expect(weatherNoteText(input({ ...off, snowShown: false, windShown: true }), t, time)).toBe(
+        `${t("weatherHidden")} ${live}`,
+      );
     });
   }
 });

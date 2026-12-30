@@ -18,6 +18,7 @@ import {
   initialPanelFolded,
   initialTheme,
   initialWeatherOn,
+  initialWindOn,
   protoFromQuery,
   sampleFromQuery,
   saveDriftOn,
@@ -29,10 +30,12 @@ import {
   saveLocale,
   saveTheme,
   saveWeatherOn,
+  saveWindOn,
   timelapseFromQuery,
   weatherFromQuery,
 } from "./ui/settings";
 import { startWeatherFeed, type WeatherFeed, type WeatherState } from "./ui/weather-feed";
+import { type GridOverlay } from "./scene/grid-overlay";
 import { startProtoGridFeed } from "./ui/proto-grid-feed";
 import { weatherNoteText } from "./ui/weather-note";
 import { overrideWeather, sceneWeather } from "./scene/weather";
@@ -84,6 +87,7 @@ function render(locale: Locale): void {
   setText("theme-label", t("themeLabel"));
   renderThemeOptions();
   setText("weather-switch-label", t("weatherSwitch"));
+  setText("wind-switch-label", t("windSwitch"));
   setText("drift-switch-label", t("driftSwitch"));
   renderSwitches();
   setText("locate", t("useMyLocation"));
@@ -240,6 +244,7 @@ function renderWeatherNote(): void {
   const text = weatherNoteText(
     {
       weatherOn,
+      windShown: windAvailable() && windOn,
       snowShown,
       folded: panelFolded,
       override: weatherOverride,
@@ -259,6 +264,10 @@ function renderWeatherNote(): void {
 function renderSwitches(): void {
   const weatherSwitch = document.getElementById("weather-switch");
   if (weatherSwitch instanceof HTMLInputElement) weatherSwitch.checked = weatherOn;
+  const windSwitch = document.getElementById("wind-switch");
+  if (windSwitch instanceof HTMLInputElement) windSwitch.checked = windOn;
+  const windRow = document.getElementById("wind-row");
+  if (windRow !== null) windRow.hidden = !windAvailable();
   const driftSwitch = document.getElementById("drift-switch");
   if (driftSwitch instanceof HTMLInputElement) driftSwitch.checked = driftOn;
 }
@@ -296,6 +305,13 @@ function renderThemeOptions(): void {
 let theme: ThemeId = initialTheme(location.search, storage);
 /** Whether the sky's weather shows (B-030, D-072); the ground snow always does. */
 let weatherOn = initialWeatherOn(location.search, storage);
+/** PROTOTYPE: the layers `?proto=` asks for, and whether the wind's streaks show. */
+const proto = protoFromQuery(location.search);
+let windOn = initialWindOn(location.search, storage);
+/** The wind is drawn by the modern theme only: elsewhere, no switch and no note. */
+function windAvailable(): boolean {
+  return proto.has("wind") && theme === "modern";
+}
 /** Whether the camera drifts at rest (B-036, D-074). */
 let driftOn = initialDriftOn(location.search, storage);
 
@@ -385,6 +401,14 @@ document.getElementById("weather-switch")?.addEventListener("change", (event) =>
   renderWeatherNote();
 });
 
+document.getElementById("wind-switch")?.addEventListener("change", (event) => {
+  if (!(event.target instanceof HTMLInputElement)) return;
+  windOn = event.target.checked;
+  saveWindOn(storage, windOn);
+  showOverlay();
+  renderWeatherNote();
+});
+
 document.getElementById("drift-switch")?.addEventListener("change", (event) => {
   if (event.target instanceof HTMLInputElement) setDrift(event.target.checked);
 });
@@ -396,6 +420,8 @@ document.getElementById("theme")?.addEventListener("change", (event) => {
   theme = value;
   saveTheme(storage, theme);
   scene?.setTheme(theme);
+  renderSwitches();
+  renderWeatherNote();
 });
 
 // The plants' figures: live, or a recorded sample (`?sample=`), labelled as such.
@@ -423,12 +449,21 @@ else
     });
 
 // PROTOTYPE (2026-12-29): the layers after fr.380kv.eu, only with `?proto=`.
+let gridOverlay: GridOverlay | undefined;
+function showOverlay(): void {
+  scene?.setGridOverlay(
+    gridOverlay === undefined ? undefined : { ...gridOverlay, wind: gridOverlay.wind && windOn },
+  );
+}
 startProtoGridFeed(
-  protoFromQuery(location.search),
+  proto,
   sample,
   clock,
   (input, init) => fetch(input, init),
-  (overlay) => scene?.setGridOverlay(overlay),
+  (overlay) => {
+    gridOverlay = overlay;
+    showOverlay();
+  },
 );
 
 // The weather of every region (B-018): live, or the same one imposed by `?weather=`,
