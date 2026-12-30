@@ -19,8 +19,9 @@ Work in progress. Start with:
   landmarks and data sources are in or out, and why;
 - [`AGENTS.md`](AGENTS.md): how we work.
 
-Inspired by [Infinite Jungle](https://github.com/0xfe/jungle) and
-[Electricity Maps](https://app.electricitymaps.com/).
+Inspired by [Infinite Jungle](https://github.com/0xfe/jungle),
+[Electricity Maps](https://app.electricitymaps.com/) and [380kv.eu](https://380kv.eu/)
+(its [map of France](https://fr.380kv.eu/): the main lines, the borders, the wind).
 
 ## License
 

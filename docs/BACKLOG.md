@@ -51,6 +51,7 @@ Statuses: `todo` / `wip` / `done`.
 | B-041 | Neon theme: the map, the choice   | A third theme (D-084), in the panel and `?theme=neon`: coast, region border, contours, rivers, lamps as lines of light; plate; frames                               | done   |
 | B-042 | Neon theme: plants, landmarks     | The modern drawings outlined in light, each plant in its source colour, brighter with its activity (a new mapping row); cost measured                               | done   |
 | B-043 | Neon theme: weather, seasons      | Clouds outlined, rain as streaks, fog as scan lines, ground snow; the season as the contours' colour (D-086); board drawn first                                     | done   |
+| B-044 | Lines, borders, wind in budget    | The layers of G-029 to G-031 and G-034 within 30 ms/s of steady work, every theme's frames unchanged without them; ideas in § Order after wave 2 (wave 4)           | todo   |
 
 ## Next steps (proposed 2026-11-21, for Guillaume to order: PRD Q-58)
 
@@ -234,10 +235,21 @@ of the table above:
 | 3    | Neon theme: directions on mockups, cost measured, a choice | G-024, then its B- ids |
 | 3    | Legend, beside it (distinct files: the panel, not the art) | B-019                  |
 | any  | Measures on Guillaume's machine, whenever it suits him     | B-024, B-035           |
-| 4    | Optimisation over the three themes, from those measures    | G-016, G-017, G-026    |
+| 4    | Optimisation over the three themes, from those measures    | G-016, 017, 026, B-044 |
 | 5    | Polish and share                                           | B-033                  |
 | 6    | New data: one idea, chosen on mockups                      | G-002, G-004, G-023 …  |
 
+- Ideas for B-044 (Guillaume, 2026-12-30: optimise later, keep the ideas here). The
+  prototype's layers redraw the whole frame ten times a second (ARCHITECTURE §
+  Prototype: lines, borders and wind). To profile first, then try:
+  1. return the boxes drawn in (`Drawn.animate`): small ones round the border dots,
+     and the lines' glow cut in tiles, so the rest of the frame is not copied;
+  2. draw the glow once into a transparent canvas over the scene, one per region or
+     per pace, and let the browser fade it (CSS opacity), with no pixel work per step;
+  3. the same for the wind: a canvas of its own, cleared and redrawn alone;
+  4. fewer steps for what is slow: the glow at 5 a second, or in 8 levels, redrawn
+     only when the level changes;
+  5. fewer or shorter streaks on the national view, where they are hardest to see.
 - The neon mockups follow AGENTS.md § Performance: each direction comes with its
   cost measured on a prototype before the decision card; a glow drawn on the CPU
   may cost more than the modern theme.

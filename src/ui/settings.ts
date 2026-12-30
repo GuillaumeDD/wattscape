@@ -15,6 +15,7 @@ const LEGEND_KEY = "wattscape.legend";
 const THEME_KEY = "wattscape.theme";
 const WEATHER_KEY = "wattscape.weather";
 const DRIFT_KEY = "wattscape.drift";
+const WIND_KEY = "wattscape.wind";
 
 /** `localStorage`, or `undefined` where merely touching it throws (blocked storage). */
 export function browserStorage(): Storage | undefined {
@@ -315,6 +316,27 @@ export function initialWeatherOn(
   return weatherSwitchFromQuery(search) ?? savedWeatherOn(storage) ?? true;
 }
 
+/** PROTOTYPE: `?wind=off` or `?wind=on`, for the wind streaks of `?proto=wind`. */
+export function windFromQuery(search: string): boolean | undefined {
+  return switchFromQuery(search, "wind");
+}
+
+export function savedWindOn(storage: Pick<Storage, "getItem"> | undefined): boolean | undefined {
+  return savedSwitch(storage, WIND_KEY);
+}
+
+export function saveWindOn(storage: Pick<Storage, "setItem"> | undefined, on: boolean): void {
+  saveSwitch(storage, WIND_KEY, on);
+}
+
+/** Whether the wind streaks show: `?wind=off|on`, then the remembered choice, then on. */
+export function initialWindOn(
+  search: string,
+  storage: Pick<Storage, "getItem"> | undefined,
+): boolean {
+  return windFromQuery(search) ?? savedWindOn(storage) ?? true;
+}
+
 /** `?drift=off` or `?drift=on` (B-036). */
 export function driftFromQuery(search: string): boolean | undefined {
   return switchFromQuery(search, "drift");
@@ -357,4 +379,20 @@ export function seasonFromQuery(search: string): Season | undefined {
   const values = new URLSearchParams(search).getAll("season");
   if (values.length !== 1) return undefined;
   return SEASONS.find((s) => s === values[0]);
+}
+
+/** PROTOTYPE (2026-12-29): the layers after fr.380kv.eu (src/scene/grid-overlay.ts). */
+export const PROTO_LAYERS = ["lines", "borders", "wind"] as const;
+export type ProtoLayer = (typeof PROTO_LAYERS)[number];
+
+/**
+ * `?proto=lines,borders,wind` (any of them, comma-separated, or `all`): the
+ * prototype layers to show; empty when absent, repeated or unknown.
+ */
+export function protoFromQuery(search: string): ReadonlySet<ProtoLayer> {
+  if (search.length > 2048) return new Set();
+  const values = new URLSearchParams(search).getAll("proto");
+  if (values.length !== 1 || values[0] === undefined) return new Set();
+  const asked = values[0] === "all" ? [...PROTO_LAYERS] : values[0].split(",");
+  return new Set(PROTO_LAYERS.filter((layer) => asked.includes(layer)));
 }

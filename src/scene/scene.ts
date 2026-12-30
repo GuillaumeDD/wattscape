@@ -24,6 +24,7 @@ import { sunPosition } from "../sky/sun.ts";
 import { type Camera } from "./camera.ts";
 import { type RegionalWeather } from "./weather.ts";
 import { type SeasonState } from "./season.ts";
+import { type GridOverlay } from "./grid-overlay.ts";
 
 /** A town: a commune of 2 000 inhabitants or more, at its chef-lieu (B-015, D-031). */
 export interface Town {
@@ -92,6 +93,11 @@ export interface Scene {
   readonly timeMs: number;
   /** The season of the clock's date, and how far the land has turned (src/scene/season.ts). */
   readonly season: SeasonState;
+  /**
+   * PROTOTYPE (2026-12-29): the 400 kV lines, the border exchanges and the wind
+   * (src/scene/grid-overlay.ts), drawn by the modern theme only. Absent: none.
+   */
+  readonly gridOverlay?: GridOverlay;
 }
 
 /**

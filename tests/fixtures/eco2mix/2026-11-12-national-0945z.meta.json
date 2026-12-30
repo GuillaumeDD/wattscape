@@ -1,0 +1,6 @@
+{
+  "url": "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-national-tr/records?where=date_heure+%3D+date%272026-11-12T09%3A45%3A00%2B00%3A00%27+and+consommation+is+not+null&limit=1",
+  "status": 200,
+  "recordedAt": "2026-12-29T21:33:54.000Z",
+  "source": "DS-02, S-009"
+}

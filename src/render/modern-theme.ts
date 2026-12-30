@@ -14,6 +14,7 @@
  * frame; no Math.sin, exp or hypot (AGENTS.md § Determinism). Only the turning
  * blades, an animation, take a sine.
  */
+import { REGION_CODES } from "../data/eco2mix.ts";
 import { ELEVATION_CLASSES, FOREIGN, kindOfRegion, SEA } from "../map/grid.ts";
 import { type Landmark } from "../map/landmarks.ts";
 import { type TerrainLayer } from "../map/layers.ts";
@@ -41,6 +42,15 @@ import { anyPrecipitation, viewBox, weatherGrid } from "../scene/clouds.ts";
 import { animateModernWeather, drawModernWeather } from "./modern-weather.ts";
 import { snowCoverOf, softSnow } from "../scene/snow.ts";
 import { cloudMask } from "./weather-art.ts";
+import { POWER_LINE_UNITS_PER_KM, powerLines } from "../map/power-line-rules.ts";
+import {
+  BORDER_REACH_KM,
+  borderDots,
+  dotsFor,
+  lineGlow,
+  windStreaks,
+} from "../scene/grid-overlay.ts";
+import { CROSSINGS } from "../map/interconnections.ts";
 
 /**
  * The most output pixels a frame is drawn at, beyond a density of 2: a frame costs
@@ -975,6 +985,281 @@ function drawRivers(frame: Frame, scene: Scene, layer: TerrainLayer): void {
   }
 }
 
+// PROTOTYPE (2026-12-29): the 400 kV lines, the border dots and the wind streaks
+// (src/scene/grid-overlay.ts).
+const LINE_DAY = hex("#3d4350");
+const LINE_NIGHT = hex("#a9b8d6");
+const EXPORT_DOT = hex("#ff6f61");
+const IMPORT_DOT = hex("#5fd3e0");
+const STREAK = hex("#ffffff");
+const GLOW = hex("#ffd98a");
+
+/** The lines' glow: for each map pixel near a line, how much, and whose region's. */
+interface LineGlow {
+  /** Map pixels, each once. */
+  readonly pixels: readonly number[];
+  /** Of each of these pixels: its share of the glow, 0 to 1, and its kind of cell. */
+  readonly shares: readonly number[];
+  readonly regions: readonly number[];
+}
+
+/** Gathers the glow while the lines are drawn; a pixel near two segments counts once. */
+class GlowGatherer {
+  private readonly at = new Map<number, number>();
+  readonly pixels: number[] = [];
+  readonly shares: number[] = [];
+  readonly regions: number[] = [];
+  add(pixel: number, share: number, kind: number): void {
+    const known = this.at.get(pixel);
+    if (known === undefined) {
+      this.at.set(pixel, this.pixels.length);
+      this.pixels.push(pixel);
+      this.shares.push(share);
+      this.regions.push(kind);
+    } else if (share > (this.shares[known] ?? 0)) {
+      this.shares[known] = share;
+      this.regions[known] = kind;
+    }
+  }
+}
+
+/** The colour `out` shows at each pixel of the glow, packed. */
+function coloursUnder(glow: LineGlow, frame: Frame, out: Surface): Uint32Array {
+  const k = out.width / frame.width;
+  return Uint32Array.from(glow.pixels, (p) => {
+    const x = (p % frame.width) * k;
+    const y = Math.floor(p / frame.width) * k;
+    const q = (y * out.width + x) * 4;
+    const d = out.data;
+    return ((d[q] ?? 0) << 16) | ((d[q + 1] ?? 0) << 8) | (d[q + 2] ?? 0);
+  });
+}
+
+/** The glow without the pixels a plant or a landmark was drawn over since `before`. */
+function uncovered(glow: LineGlow, before: Uint32Array, frame: Frame, out: Surface): LineGlow {
+  const after = coloursUnder(glow, frame, out);
+  const free = (_: number, i: number): boolean => before[i] === after[i];
+  return {
+    pixels: glow.pixels.filter(free),
+    shares: glow.shares.filter(free),
+    regions: glow.regions.filter(free),
+  };
+}
+
+/** Draws the lines' glow at an animation time: each region's breathes with its level. */
+function animateLineGlow(
+  glow: LineGlow,
+  frame: Frame,
+  scene: Scene,
+  target: Surface,
+  seconds: number,
+): void {
+  const levels = new Map<number, number>();
+  for (const code of REGION_CODES) {
+    const level = scene.townLights[code];
+    if (level !== undefined) levels.set(kindOfRegion(code), lineGlow(level, seconds));
+  }
+  const k = target.width / frame.width;
+  const d = target.data;
+  for (let i = 0; i < glow.pixels.length; i++) {
+    const a = (levels.get(glow.regions[i] ?? 0) ?? 0) * (glow.shares[i] ?? 0);
+    if (a <= 0) continue;
+    const p = glow.pixels[i] ?? 0;
+    const x = (p % frame.width) * k;
+    const y = Math.floor(p / frame.width) * k;
+    const keep = 1 - a;
+    for (let row = y; row < y + k; row++)
+      for (let q = (row * target.width + x) * 4, n = 0; n < k; n++, q += 4) {
+        d[q] = (d[q] ?? 0) * keep + GLOW[0] * a;
+        d[q + 1] = (d[q + 1] ?? 0) * keep + GLOW[1] * a;
+        d[q + 2] = (d[q + 2] ?? 0) * keep + GLOW[2] * a;
+      }
+  }
+}
+
+/**
+ * Draws the 400 kV lines on the ground, like the rivers: thin, darker than the land
+ * by day and pale at night, dimmer outside the region in focus, hidden by the relief
+ * in front of them. Returns where they glow (`animateLineGlow`).
+ */
+function drawPowerLines(frame: Frame, scene: Scene, layer: TerrainLayer): LineGlow {
+  const glow = new GlowGatherer();
+  const halo = 1.6 * frame.density;
+  const ground = groundOf(layer, scene);
+  const { data, depth, width, height, scale, ox, oy, light, density } = frame;
+  const { km, columns, rows, kinds } = layer;
+  const focus = scene.focus === null ? -1 : kindOfRegion(scene.focus);
+  const rise = scale / RISE_METRES_PER_KM;
+  const s = scene.camera.scale;
+  const night = scene.light.darkness;
+  const colour = mix(LINE_DAY, LINE_NIGHT, clamp01(night));
+  const w = density * Math.min(1, Math.max(0.45, 0.3 + 0.1 * s));
+  for (const line of powerLines()) {
+    let ax = 0;
+    let ay = 0;
+    let on = false;
+    for (let k = 0; k + 1 < line.length; k += 2) {
+      const x = (line[k] ?? 0) / POWER_LINE_UNITS_PER_KM;
+      const y = (line[k + 1] ?? 0) / POWER_LINE_UNITS_PER_KM;
+      const c = Math.floor(x / km);
+      const r = Math.floor(y / km);
+      const kind =
+        c < 0 || r < 0 || c >= columns || r >= rows ? SEA : (kinds[r * columns + c] ?? SEA);
+      const bx = x * scale - ox;
+      const row = (y * scale) / 2 - oy;
+      const by = row - altitudeAt(layer, ground, x, y) * rise;
+      if (!on) {
+        ax = bx;
+        ay = by;
+        on = true;
+        continue;
+      }
+      const dx = bx - ax;
+      const dy = by - ay;
+      const len2 = dx * dx + dy * dy;
+      if (len2 < 1 && k + 3 < line.length) continue;
+      const x0 = Math.max(0, Math.floor(Math.min(ax, bx) - halo));
+      const x1 = Math.min(width - 1, Math.ceil(Math.max(ax, bx) + halo));
+      const y0 = Math.max(0, Math.floor(Math.min(ay, by) - halo));
+      const y1 = Math.min(height - 1, Math.ceil(Math.max(ay, by) + halo));
+      const strength = (focus !== -1 && kind !== focus ? 0.3 : 0.55) * (night > 0.5 ? 0.8 : 1);
+      const limit = row + 1.5 * density;
+      for (let py = y0; py <= y1; py++)
+        for (let px = x0; px <= x1; px++) {
+          const p = py * width + px;
+          if ((depth[p] ?? 0) > limit) continue;
+          const ex = px + 0.5 - ax;
+          const ey = py + 0.5 - ay;
+          const t = len2 > 0 ? clamp01((ex * dx + ey * dy) / len2) : 0;
+          const fx = ex - t * dx;
+          const fy = ey - t * dy;
+          const away = Math.sqrt(fx * fx + fy * fy);
+          const near = clamp01(1 - away / halo);
+          if (near > 0) glow.add(p, near * near * (focus !== -1 && kind !== focus ? 0.4 : 1), kind);
+          const alpha = clamp01(w / 2 + 0.5 - away) * strength;
+          if (alpha <= 0) continue;
+          const keep = 1 - alpha;
+          // Pale at night, as if lit: the night's light does not dim it.
+          const lit: Rgb = night > 0.5 ? [1, 1, 1] : light;
+          data[p * 4] = (data[p * 4] ?? 0) * keep + colour[0] * lit[0] * alpha;
+          data[p * 4 + 1] = (data[p * 4 + 1] ?? 0) * keep + colour[1] * lit[1] * alpha;
+          data[p * 4 + 2] = (data[p * 4 + 2] ?? 0) * keep + colour[2] * lit[2] * alpha;
+        }
+      ax = bx;
+      ay = by;
+    }
+  }
+  return glow;
+}
+
+/** Blends a colour into one pixel of `target`. */
+function blendPixel(target: Surface, px: number, py: number, colour: Rgb, alpha: number): void {
+  if (alpha <= 0 || px < 0 || py < 0 || px >= target.width || py >= target.height) return;
+  const p = (py * target.width + px) * 4;
+  const d = target.data;
+  const keep = 1 - alpha;
+  d[p] = (d[p] ?? 0) * keep + colour[0] * alpha;
+  d[p + 1] = (d[p + 1] ?? 0) * keep + colour[1] * alpha;
+  d[p + 2] = (d[p + 2] ?? 0) * keep + colour[2] * alpha;
+}
+
+/** A soft round dot, radius `r` output pixels, with a faint halo. */
+function softDot(target: Surface, cx: number, cy: number, r: number, colour: Rgb, a: number): void {
+  const halo = r * 2.5;
+  for (let py = Math.floor(cy - halo); py <= Math.ceil(cy + halo); py++)
+    for (let px = Math.floor(cx - halo); px <= Math.ceil(cx + halo); px++) {
+      const ex = px + 0.5 - cx;
+      const ey = py + 0.5 - cy;
+      const d = Math.sqrt(ex * ex + ey * ey);
+      const core = clamp01(r + 0.5 - d);
+      const glow = 0.35 * clamp01(1 - d / halo);
+      blendPixel(target, px, py, colour, a * Math.max(core, glow));
+    }
+}
+
+/** A thin smooth segment, `w` output pixels wide. */
+function softSegment(
+  target: Surface,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  w: number,
+  colour: Rgb,
+  a: number,
+): void {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  for (let py = Math.floor(Math.min(ay, by) - w); py <= Math.ceil(Math.max(ay, by) + w); py++)
+    for (let px = Math.floor(Math.min(ax, bx) - w); px <= Math.ceil(Math.max(ax, bx) + w); px++) {
+      const ex = px + 0.5 - ax;
+      const ey = py + 0.5 - ay;
+      const t = len2 > 0 ? clamp01((ex * dx + ey * dy) / len2) : 0;
+      const fx = ex - t * dx;
+      const fy = ey - t * dy;
+      // Fades towards the tail (t = 1), so a streak reads as moving head first.
+      blendPixel(
+        target,
+        px,
+        py,
+        colour,
+        a * (1 - t) * clamp01(w / 2 + 0.5 - Math.sqrt(fx * fx + fy * fy)),
+      );
+    }
+}
+
+/** Draws the border dots and the wind streaks at an animation time into `target`. */
+function animateGridOverlay(
+  frame: Frame,
+  scene: Scene,
+  layer: TerrainLayer,
+  target: Surface,
+  seconds: number,
+): void {
+  const overlay = scene.gridOverlay;
+  if (overlay === undefined) return;
+  const ground = groundOf(layer, scene);
+  const k = target.width / frame.width; // target pixels per frame pixel
+  const rise = frame.scale / RISE_METRES_PER_KM;
+  const at = (x: number, y: number): [number, number] => [
+    (x * frame.scale - frame.ox) * k,
+    ((y * frame.scale) / 2 - frame.oy - altitudeAt(layer, ground, x, y) * rise) * k,
+  ];
+  const unit = frame.density * k; // target pixels per scene pixel
+  if (overlay.wind) {
+    const a = scene.light.emissive ? 0.35 : 0.7;
+    for (const s of windStreaks(scene.coarse, scene.weather, seconds)) {
+      const [ax, ay] = at(s.x0, s.y0);
+      const [bx, by] = at(s.x1, s.y1);
+      if (Math.max(ax, bx) < 0 || Math.min(ax, bx) > target.width) continue;
+      if (Math.max(ay, by) < 0 || Math.min(ay, by) > target.height) continue;
+      softSegment(target, ax, ay, bx, by, 0.6 * unit, STREAK, a * s.alpha);
+    }
+  }
+  if (overlay.borders !== null) {
+    const r = unit * Math.min(1.8, Math.max(1.2, 0.8 + 0.4 * scene.camera.scale));
+    // Each crossing's track, faint, in the colour of the way it flows.
+    for (const c of CROSSINGS) {
+      const mw = overlay.borders.mw[c.border];
+      if (dotsFor(mw) === 0) continue;
+      const [ax, ay] = at(c.x - c.ux * BORDER_REACH_KM, c.y - c.uy * BORDER_REACH_KM);
+      const [bx, by] = at(c.x + c.ux * BORDER_REACH_KM, c.y + c.uy * BORDER_REACH_KM);
+      const colour = mw < 0 ? EXPORT_DOT : IMPORT_DOT;
+      // Drawn from both ends, so the track does not fade one way.
+      const mx = (ax + bx) / 2;
+      const my = (ay + by) / 2;
+      softSegment(target, mx, my, ax, ay, 0.7 * unit, colour, 0.45);
+      softSegment(target, mx, my, bx, by, 0.7 * unit, colour, 0.45);
+    }
+    for (const d of borderDots(overlay.borders, seconds)) {
+      const [x, y] = at(d.x, d.y);
+      if (x < -8 || y < -8 || x > target.width + 8 || y > target.height + 8) continue;
+      softDot(target, x, y, r, d.exporting ? EXPORT_DOT : IMPORT_DOT, d.alpha);
+    }
+  }
+}
+
 /** Something that stands on the ground: its anchor in scene pixels, and its ground's row. */
 interface Standing {
   readonly x: number;
@@ -1318,13 +1603,16 @@ export function drawModernScene(scene: Scene, out: Surface): Drawn {
   const detail = scene.fine === null ? 0 : Math.min(DITHER_LEVELS, Math.max(0, scene.detail));
   let layer = scene.coarse;
   let frame = frameOf(scene, map, depths[0], density);
+  let lines: LineGlow | null = null;
   if (!(detail > 0) || scene.fine === null) {
     terrainOf(frame, scene, layer, 0);
     drawRivers(frame, scene, layer);
+    if (scene.gridOverlay?.lines === true) lines = drawPowerLines(frame, scene, layer);
   } else if (detail >= DITHER_LEVELS) {
     layer = scene.fine;
     terrainOf(frame, scene, layer, 0);
     drawRivers(frame, scene, layer);
+    if (scene.gridOverlay?.lines === true) lines = drawPowerLines(frame, scene, layer);
   } else {
     // Between the two layers: both are drawn, and blended. What stands on the
     // ground stands once, on the layer that shows the most.
@@ -1334,6 +1622,11 @@ export function drawModernScene(scene: Scene, out: Surface): Drawn {
     const detailed = frameOf(scene, spare, depths[1], density);
     terrainOf(detailed, scene, scene.fine, 1);
     drawRivers(detailed, scene, scene.fine);
+    if (scene.gridOverlay?.lines === true) {
+      const far = drawPowerLines(frame, scene, scene.coarse);
+      const near = drawPowerLines(detailed, scene, scene.fine);
+      lines = detail * 2 >= DITHER_LEVELS ? near : far;
+    }
     const share = detail / DITHER_LEVELS;
     for (let i = 0; i < map.length; i++)
       map[i] = (map[i] ?? 0) + ((spare[i] ?? 0) - (map[i] ?? 0)) * share;
@@ -1359,6 +1652,8 @@ export function drawModernScene(scene: Scene, out: Surface): Drawn {
   const falling =
     weather !== null &&
     anyPrecipitation(weather.grid, viewBox(scene.camera, scene.width, scene.height));
+
+  const under = lines === null ? null : coloursUnder(lines, frame, out);
 
   const size: SpriteSize = scene.camera.scale >= SPRITES_FROM_SCALE ? "full" : "marker";
   const pen = toolsOf(frame, scene.light.emissive, out);
@@ -1400,15 +1695,30 @@ export function drawModernScene(scene: Scene, out: Surface): Drawn {
   const moving = plants.filter(
     (p) => p.plant.activity !== null && p.plant.activity > 0 && hasMotion(p.plant.site, size),
   );
+  const overlay = scene.gridOverlay;
+  const overlayMoves =
+    overlay !== undefined &&
+    (overlay.borders !== null ||
+      (overlay.wind && REGION_CODES.some((code) => scene.weather[code] !== undefined)));
+  const glow = lines === null || under === null ? null : uncovered(lines, under, frame, out);
+  // Without a figure for any region, the lines stay as drawn.
+  const glows = glow !== null && glow.pixels.length > 0 && Object.keys(scene.townLights).length > 0;
   return {
-    moving: moving.length > 0 || falling,
+    moving: moving.length > 0 || falling || overlayMoves || glows,
     marks,
     animate(target: Surface, seconds: number): readonly Rect[] {
       if (target.width !== out.width || target.height !== out.height) return [];
+      // On the ground: under the plants' motion, the rain and the wind.
+      if (glows) animateLineGlow(glow, frame, scene, target, seconds);
       const motion = toolsOf(frame, scene.light.emissive, target);
       for (const p of moving) {
         motion.stand(p);
         drawModernMotion(motion, p.plant.site, p.plant.activity, p.x, p.y, size, seconds);
+      }
+      if (overlayMoves || glows) {
+        if (falling) animateModernWeather(scene, weather.grid, weather.mask, target, seconds);
+        animateGridOverlay(frame, scene, layer, target, seconds);
+        return [{ left: 0, top: 0, right: target.width, bottom: target.height }];
       }
       if (!falling) return motion.touched();
       // Rain falls over the whole frame: all of it is drawn anew.
